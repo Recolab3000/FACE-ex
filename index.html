@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phục hồi chức năng cơ mặt (Facial NMR)</title>
+  <style>
+    :root {
+      --bg-main: #0e1116;
+      --bg-card: #161b22;
+      --bg-input: #21262d;
+      --border-color: #30363d;
+      --text-primary: #e6edf3;
+      --text-secondary: #8b949e;
+      --healthy-color: #2dd4bf;
+      --affected-color: #60a5fa;
+      --accent-pill: #a8c7fa;
+      --accent-pill-text: #062e6f;
+      --warning-bg: rgba(245, 158, 11, 0.12);
+      --warning-border: rgba(245, 158, 11, 0.35);
+      --warning-text: #fbbf24;
+      --safe-bg: rgba(45, 212, 191, 0.15);
+      --safe-text: #2dd4bf;
+      --danger-text: #f87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: var(--bg-main); color: var(--text-primary); display: flex; justify-content: center; padding: 14px; line-height: 1.5; }
+    .app-container { width: 100%; max-width: 860px; display: flex; flex-direction: column; gap: 14px; }
+    .header-desc { font-size: 14.5px; color: var(--text-primary); }
+
+    /* Khung chính chứa 2 màn hình song song */
+    .visual-card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 14px; position: relative; display: flex; flex-direction: column; gap: 10px; }
+    .top-bar { width: 100%; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .legend { display: flex; gap: 14px; font-size: 13px; color: var(--text-secondary); }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .dot.healthy { background-color: var(--healthy-color); }
+    .dot.affected { background-color: var(--affected-color); }
+    .badges { display: flex; gap: 8px; align-items: center; }
+    .badge { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background-color: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-primary); }
+    .badge.safe { background-color: var(--safe-bg); color: var(--safe-text); border-color: rgba(45, 212, 191, 0.3); }
+    .badge.warn { background-color: var(--warning-bg); color: var(--warning-text); border-color: var(--warning-border); }
+
+    /* Lưới 2 khung song song: Trái = Mô hình hướng dẫn, Phải = Camera */
+    .dual-stage { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+    @media (max-width: 640px) { .dual-stage { grid-template-columns: 1fr; } }
+
+    .stage-box { position: relative; height: 280px; border-radius: 12px; background: #0b0e13; border: 1px solid var(--border-color); overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .stage-tag { position: absolute; top: 8px; left: 10px; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: rgba(22, 27, 34, 0.85); color: var(--text-secondary); z-index: 3; border: 1px solid var(--border-color); }
+    .side-hint { position: absolute; top: 38px; width: 100%; display: flex; justify-content: space-around; font-size: 11.5px; color: var(--text-secondary); z-index: 3; pointer-events: none; }
+
+    video#webcam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; z-index: 1; }
+
+
+    canvas#simCanvas, canvas#camCanvas { width: 100%; height: 100%; position: relative; z-index: 2; pointer-events: none; }
+    .cam-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; color: var(--text-secondary); font-size: 13px; z-index: 5; }
+
+
+
+    .cam-start-cta { padding: 8px 16px; border-radius: 999px; border: none; background: var(--accent-pill); color: var(--accent-pill-text); font-weight: 600; font-size: 13px; cursor: pointer; }
+
+    .pause-btn { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 50%; background-color: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-primary); cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 4; font-size: 12px; }
+    .nerve-branch-note { font-size: 12px; color: var(--text-secondary); text-align: center; }
+    .status-toast { font-size: 12px; color: var(--healthy-color); text-align: center; min-height: 16px; }
+
+    /* Thanh Đếm nhịp (Reps) & Giữ cơ */
+    .timer-bar { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .timer-stats { display: flex; gap: 20px; align-items: center; }
+    .stat-block { display: flex; flex-direction: column; }
+    .stat-label { font-size: 11.5px; color: var(--text-secondary); }
+    .stat-num { font-size: 20px; font-weight: 700; color: var(--accent-pill); }
+    .stat-num span { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+    .hold-progress-wrap { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 5px; }
+    .hold-progress-track { width: 100%; height: 8px; background-color: var(--bg-input); border-radius: 999px; overflow: hidden; }
+    .hold-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--healthy-color), var(--affected-color)); transition: width 0.1s linear; }
+    .timer-actions { display: flex; gap: 8px; align-items: center; }
+    .mini-select, .reset-btn { padding: 6px 10px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-primary); font-size: 12.5px; }
+    .reset-btn { font-weight: 600; cursor: pointer; }
+
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .metric-card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; text-align: center; }
+    .metric-title { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+    .metric-value { font-size: 20px; font-weight: 700; color: var(--text-primary); }
+
+    .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 560px) { .controls-grid { grid-template-columns: 1fr; } }
+    .control-group { display: flex; flex-direction: column; gap: 6px; }
+    .control-label { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+    select.main-select { width: 100%; padding: 10px 12px; border-radius: 10px; background-color: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-primary); font-size: 14px; outline: none; }
+    .segmented-control { display: grid; grid-template-columns: 1fr 1fr; background-color: var(--bg-input); border: 1px solid var(--border-color); border-radius: 999px; padding: 3px; }
+    .seg-btn { padding: 7px 12px; border: none; border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .seg-btn.active { background-color: var(--accent-pill); color: var(--accent-pill-text); }
+    .slider-row { display: flex; align-items: center; gap: 12px; }
+    input[type="range"] { flex: 1; accent-color: var(--accent-pill); cursor: pointer; }
+    .slider-val { font-size: 13px; font-weight: 600; min-width: 38px; text-align: right; }
+
+    .tech-box { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 14px; font-size: 13px; color: var(--text-secondary); }
+    .tech-box strong { color: var(--text-primary); }
+    .warning-box { background-color: var(--warning-bg); border: 1px solid var(--warning-border); border-radius: 10px; padding: 10px 14px; font-size: 13px; color: var(--warning-text); }
+    .citations-card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px; font-size: 12.5px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 8px; }
+    .citations-title { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+    .citations-card p strong { color: var(--text-primary); }
+  </style>
+</head>
+
+
+
+<body>
+  <div class="app-container">
+    <p class="header-desc">
+      Ứng dụng <strong>Phục hồi chức năng cơ mặt (Facial Neuromuscular Retraining)</strong> hiển thị song song <strong>mô hình hướng dẫn mẫu</strong> và <strong>camera nhận diện AI</strong> để theo dõi biên độ, độ đối xứng và đếm nhịp tập.
+    </p>
+
+    <div class="visual-card">
+      <div class="top-bar">
+        <div class="legend">
+          <div class="legend-item"><span class="dot healthy"></span> Bên lành</div>
+          <div class="legend-item"><span class="dot affected"></span> Bên tập phục hồi</div>
+        </div>
+        <div class="badges">
+          <span class="badge" id="muscleBadge">Cơ gò má lớn</span>
+          <span class="badge safe" id="safetyBadge">Biên độ an toàn</span>
+        </div>
+      </div>
+
+      <!-- 2 Khung song song: Trái = Mô hình mẫu, Phải = Camera trực tiếp -->
+      <div class="dual-stage">
+        <!-- Khung Trái: Mô hình hướng dẫn -->
+        <div class="stage-box">
+          <span class="stage-tag">1. Mô hình mẫu hướng dẫn</span>
+          <button class="pause-btn" id="pauseBtn" title="Tạm dừng / Tiếp tục mẫu">⏸</button>
+          <div class="side-hint">
+            <span id="leftScreenLabel">Bên trái (Tập)</span>
+            <span id="rightScreenLabel">Bên phải (Lành)</span>
+          </div>
+          <canvas id="simCanvas" width="400" height="280"></canvas>
+        </div>
+
+        <!-- Khung Phải: Camera trực tiếp -->
+        <div class="stage-box">
+          <span class="stage-tag" id="camTag">2. Camera nhận diện (Tắt)</span>
+
+
+
+          <div class="cam-placeholder" id="camPlaceholder">
+            <span>Bật camera để soi gương &amp; đo biên độ thực tế của bạn</span>
+            <button type="button" class="cam-start-cta" id="quickCamBtn">Bật Camera ngay</button>
+          </div>
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="camCanvas" width="400" height="280"></canvas>
+        </div>
+      </div>
+
+      <div class="nerve-branch-note" id="branchNote">Giữ ổn định · Nhánh gò má – má</div>
+    </div>
+
+    <div class="status-toast" id="statusToast"></div>
+
+    <!-- Thanh Đếm nhịp tập (Reps) & Hẹn giờ giữ cơ -->
+    <div class="timer-bar">
+      <div class="timer-stats">
+        <div class="stat-block">
+          <span class="stat-label">Số nhịp hoàn thành</span>
+          <span class="stat-num"><strong id="repCountVal">0</strong> <span>/ 10 lần</span></span>
+        </div>
+        <div class="stat-block">
+          <span class="stat-label">Giữ cơ hiện tại</span>
+          <span class="stat-num" id="holdTimerVal">0.0s</span>
+        </div>
+      </div>
+
+      <div class="hold-progress-wrap">
+        <span class="stat-label" id="holdPhaseLabel">Sẵn sàng co cơ chậm...</span>
+        <div class="hold-progress-track">
+          <div class="hold-progress-fill" id="holdProgressFill"></div>
+        </div>
+      </div>
+
+      <div class="timer-actions">
+        <select class="mini-select" id="holdTargetSelect">
+          <option value="3">Giữ 3 giây</option>
+          <option value="5" selected>Giữ 5 giây</option>
+          <option value="8">Giữ 8 giây</option>
+        </select>
+        <button type="button" class="reset-btn" id="resetRepBtn">Đặt lại</button>
+      </div>
+    </div>
+
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-title">Độ đối xứng</div>
+        <div class="metric-value" id="symmetryVal">72%</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Biên độ bên tập</div>
+        <div class="metric-value" id="amplitudeVal">32%</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Nguy cơ đồng vận</div>
+        <div class="metric-value" id="synkinesisVal">Thấp</div>
+      </div>
+    </div>
+
+    <div class="controls-grid">
+      <div class="control-group">
+        <label class="control-label" for="exerciseSelect">Bài tập cơ mặt</label>
+        <select class="main-select" id="exerciseSelect">
+          <option value="smile">Mỉm cười nhẹ không cắn răng (Cơ gò má lớn)</option>
+          <option value="brow">Nâng cung mày chậm rãi (Cơ trán)</option>
+          <option value="eye">Nhắm mắt nhẹ nhàng (Cơ vòng mắt)</option>
+          <option value="pucker">Chu môi / Huýt sáo nhẹ (Cơ vòng môi)</option>
+          <option value="cheek">Phồng má giữ hơi nhẹ (Cơ mút)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label">Bên tổn thương</label>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn active" id="sideLeftBtn">Bên trái</button>
+          <button type="button" class="seg-btn" id="sideRightBtn">Bên phải</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label" for="effortSlider">Mức gắng sức (Mô hình mẫu)</label>
+        <div class="slider-row">
+          <input type="range" id="effortSlider" min="10" max="100" value="45" />
+          <span class="slider-val" id="effortVal">45%</span>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label" for="responseSlider">Đáp ứng bên yếu (Mô hình mẫu)</label>
+        <div class="slider-row">
+          <input type="range" id="responseSlider" min="10" max="100" value="72" />
+          <span class="slider-val" id="responseVal">72%</span>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label">Chế độ Camera trực tiếp</label>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn active" id="modeSimBtn">Tắt Camera</button>
+          <button type="button" class="seg-btn" id="modeCamBtn">Bật Camera</button>
+        </div>
+      </div>
+
+      <div class="tech-box" id="techInstruction">
+        <strong>Kỹ thuật:</strong> Kéo nhẹ hai khóe miệng sang ngang và lên trên, môi khép hờ, không nghiến răng.
+      </div>
+    </div>
+
+    <div class="warning-box" id="synkinesisWarning">
+      <strong>Lưu ý chống đồng vận:</strong> Gắng sức cười rộng dễ gây hẹp khe mi mắt bên liệt (đồng vận miệng – mắt).
+    </div>
+
+    <div class="citations-card">
+      <div class="citations-title">Trích dẫn y văn hướng dẫn lâm sàng (NMR)</div>
+      <p><strong>Robinson MW &amp; Baiungo J (Otolaryngol Clin North Am, 2018):</strong> Nguyên tắc huấn luyện lại thần kinh cơ mặt: biên độ nhỏ, đối xứng, kiểm soát phản hồi thị giác để ức chế đồng vận.</p>
+      <p><strong>Jackie Diels (Facial Neuromuscular Retraining):</strong> Phân tách vận động từng nhóm cơ riêng biệt; dừng ngay khi xuất hiện co kéo không mong muốn ở nhóm cơ lân cận.</p>
+      <p><strong>Bộ Y tế Việt Nam – Hướng dẫn chẩn đoán &amp; điều trị PHCN liệt dây VII ngoại biên:</strong> Tập chủ động có trợ giúp và kiểm soát đối xứng trước gương/camera theo từng nhóm cơ chức năng.</p>
+    </div>
+  </div>
+
+
+
+  <script>
+    const EXERCISES = {
+      smile: {
+        muscle: "Cơ gò má lớn",
+        branch: "Nhánh gò má – má",
+        tech: "Kéo nhẹ hai khóe miệng sang ngang và lên trên, môi khép hờ, không nghiến răng.",
+        warning: "Gắng sức cười rộng dễ gây hẹp khe mi mắt bên liệt (đồng vận miệng – mắt)."
+      },
+      brow: {
+        muscle: "Cơ trán (Frontalis)",
+        branch: "Nhánh thái dương dây VII",
+        tech: "Nhướn nhẹ hai cung mày lên trên đồng đều, giữ trán thư giãn, tránh nhăn mũi.",
+        warning: "Nhướn mày quá mức dễ kích hoạt co kéo khóe miệng hoặc cơ bám da cổ."
+      },
+      eye: {
+        muscle: "Cơ vòng mắt (Orbicularis oculi)",
+        branch: "Nhánh thái dương & gò má",
+        tech: "Nhắm mắt chậm rãi và nhẹ nhàng như khi ngủ, không nhíu chặt mi dưới.",
+        warning: "Nhắm nghiến mắt mạnh gây co kéo góc miệng lên trên (đồng vận mắt – miệng)."
+      },
+      pucker: {
+        muscle: "Cơ vòng môi (Orbicularis oris)",
+        branch: "Nhánh má & bờ hàm dưới",
+        tech: "Chụm nhẹ hai môi về phía trước như thổi nến nhẹ, giữ nhân trung thẳng trục.",
+        warning: "Chu môi quá chặt dễ gây nhăn cằm hoặc hẹp khe mi mắt bên tổn thương."
+      },
+      cheek: {
+        muscle: "Cơ mút (Buccinator)",
+        branch: "Nhánh má dây VII",
+        tech: "Ngậm kín môi, phồng nhẹ hai bên má với lượng hơi vừa phải và giữ ổn định 3–5 giây.",
+        warning: "Phồng má áp lực quá lớn dễ làm rò hơi bên yếu và kích hoạt co cơ cổ."
+      }
+    };
+
+    const state = {
+      exercise: "smile",
+      affectedSide: "left",
+      effort: 45,
+      response: 72,
+      camActive: false,
+      paused: false,
+      phase: 0,
+      reps: 0,
+      targetReps: 10,
+      holdTargetSec: 5,
+      holdElapsedSec: 0,
+      repCountedInCurrentHold: false,
+      lastTickTime: performance.now()
+    };
+
+    const simCanvas = document.getElementById("simCanvas");
+    const simCtx = simCanvas.getContext("2d");
+    const camCanvas = document.getElementById("camCanvas");
+    const camCtx = camCanvas.getContext("2d");
+    const video = document.getElementById("webcam");
+    const camPlaceholder = document.getElementById("camPlaceholder");
+    const camTag = document.getElementById("camTag");
+    const statusToast = document.getElementById("statusToast");
+
+    const muscleBadge = document.getElementById("muscleBadge");
+    const safetyBadge = document.getElementById("safetyBadge");
+    const branchNote = document.getElementById("branchNote");
+    const leftScreenLabel = document.getElementById("leftScreenLabel");
+    const rightScreenLabel = document.getElementById("rightScreenLabel");
+    const symmetryVal = document.getElementById("symmetryVal");
+    const amplitudeVal = document.getElementById("amplitudeVal");
+    const synkinesisVal = document.getElementById("synkinesisVal");
+    const techInstruction = document.getElementById("techInstruction");
+    const synkinesisWarning = document.getElementById("synkinesisWarning");
+
+    const repCountVal = document.getElementById("repCountVal");
+    const holdTimerVal = document.getElementById("holdTimerVal");
+    const holdPhaseLabel = document.getElementById("holdPhaseLabel");
+    const holdProgressFill = document.getElementById("holdProgressFill");
+
+    function playChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const aCtx = new AudioCtx();
+        const osc = aCtx.createOscillator();
+        const gain = aCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(660, aCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, aCtx.currentTime + 0.14);
+        gain.gain.setValueAtTime(0.08, aCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, aCtx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(aCtx.destination);
+        osc.start();
+        osc.stop(aCtx.currentTime + 0.25);
+      } catch (e) {}
+    }
+
+    function updateRepAndHoldTimer(dtSec, activeEffortPct) {
+      if (activeEffortPct >= 20) {
+        if (!state.repCountedInCurrentHold) {
+          state.holdElapsedSec += dtSec;
+          const pct = Math.min(100, (state.holdElapsedSec / state.holdTargetSec) * 100);
+          holdTimerVal.textContent = state.holdElapsedSec.toFixed(1) + "s";
+          holdProgressFill.style.width = pct + "%";
+          holdPhaseLabel.textContent = "Đang giữ cơ (" + state.holdElapsedSec.toFixed(1) + " / " + state.holdTargetSec + "s)...";
+
+          if (state.holdElapsedSec >= state.holdTargetSec) {
+            state.reps += 1;
+            state.repCountedInCurrentHold = true;
+            repCountVal.textContent = state.reps;
+            holdPhaseLabel.textContent = "Đạt chuẩn! Thả lỏng cơ mặt từ từ...";
+            playChime();
+          }
+        } else {
+          holdPhaseLabel.textContent = "Đã ghi nhận +1 nhịp! Hãy thư giãn mặt.";
+        }
+      } else {
+        if (state.holdElapsedSec > 0 || state.repCountedInCurrentHold) {
+          state.holdElapsedSec = 0;
+          state.repCountedInCurrentHold = false;
+          holdTimerVal.textContent = "0.0s";
+          holdProgressFill.style.width = "0%";
+        }
+        holdPhaseLabel.textContent = state.reps >= state.targetReps
+          ? "Hoàn thành mục tiêu " + state.targetReps + " nhịp!"
+          : "Sẵn sàng co cơ chậm...";
+      }
+    }
+
+    function updateUIContent() {
+      const ex = EXERCISES[state.exercise];
+      muscleBadge.textContent = ex.muscle;
+      techInstruction.innerHTML = "<strong>Kỹ thuật:</strong> " + ex.tech;
+      synkinesisWarning.innerHTML = "<strong>Lưu ý chống đồng vận:</strong> " + ex.warning;
+      if (state.affectedSide === "left") {
+        leftScreenLabel.textContent = "Bên trái (Tập)";
+        rightScreenLabel.textContent = "Bên phải (Lành)";
+      } else {
+        leftScreenLabel.textContent = "Bên trái (Lành)";
+        rightScreenLabel.textContent = "Bên phải (Tập)";
+      }
+    }
+
+    function updateMetrics(effortPct, affectedAmpPct, symmetryPct) {
+      symmetryVal.textContent = Math.round(symmetryPct) + "%";
+      amplitudeVal.textContent = Math.round(affectedAmpPct) + "%";
+      if (effortPct <= 55) {
+        synkinesisVal.textContent = "Thấp";
+        synkinesisVal.style.color = "var(--healthy-color)";
+        safetyBadge.textContent = "Biên độ an toàn";
+        safetyBadge.className = "badge safe";
+      } else if (effortPct <= 75) {
+        synkinesisVal.textContent = "Trung bình";
+        synkinesisVal.style.color = "var(--warning-text)";
+        safetyBadge.textContent = "Giảm nhẹ lực";
+        safetyBadge.className = "badge warn";
+      } else {
+        synkinesisVal.textContent = "Cao";
+        synkinesisVal.style.color = "var(--danger-text)";
+        safetyBadge.textContent = "Nguy cơ đồng vận";
+        safetyBadge.className = "badge warn";
+      }
+    }
+
+
+
+
+    function drawEye(ctx, x, y, closeRatio) {
+      const openH = Math.max(1.5, 10 * (1 - closeRatio));
+      ctx.strokeStyle = "#c9d1d9";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - 14, y);
+      ctx.quadraticCurveTo(x, y - openH, x + 14, y);
+      ctx.quadraticCurveTo(x, y + openH, x - 14, y);
+      ctx.stroke();
+      if (closeRatio < 0.7) {
+        ctx.fillStyle = "#8b949e";
+        ctx.beginPath();
+        ctx.arc(x, y, Math.min(4, openH * 0.55), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawMuscleVector(ctx, x1, y1, x2, y2, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x1, y1, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x2, y2, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawMuscleCircle(ctx, x, y, r, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    function drawSimulatedFace(dtSec) {
+      const riseDur = 1.2;
+      const holdDur = state.holdTargetSec + 0.3;
+      const releaseDur = 1.2;
+      const restDur = 1.5;
+      const totalCycle = riseDur + holdDur + releaseDur + restDur;
+
+      state.phase = (state.phase + dtSec) % totalCycle;
+      let wave = 0;
+      if (state.phase < riseDur) {
+        wave = state.phase / riseDur;
+      } else if (state.phase < riseDur + holdDur) {
+        wave = 1;
+      } else if (state.phase < riseDur + holdDur + releaseDur) {
+        wave = 1 - (state.phase - riseDur - holdDur) / releaseDur;
+      } else {
+        wave = 0;
+      }
+
+      const w = simCanvas.width;
+      const h = simCanvas.height;
+      simCtx.clearRect(0, 0, w, h);
+      const cx = w / 2;
+      const cy = h / 2 + 16;
+
+      const baseEffort = (state.effort / 100) * wave;
+      const responseRatio = state.response / 100;
+
+      const leftScreenIsAffected = state.affectedSide === "left";
+      const leftAmp = leftScreenIsAffected ? baseEffort * responseRatio : baseEffort;
+      const rightAmp = leftScreenIsAffected ? baseEffort : baseEffort * responseRatio;
+
+      const phaseText = wave > 0.85 ? "Giữ ổn định" : wave > 0.1 ? "Co cơ chậm" : "Thư giãn";
+      branchNote.textContent = phaseText + " · " + EXERCISES[state.exercise].branch;
+
+      // Chỉ cập nhật chỉ số & bộ đếm từ mô hình mẫu khi chưa bật AI camera
+      if (!state.camActive) {
+        const healthyPeak = state.effort;
+        const affectedPeak = Math.round(state.effort * responseRatio);
+        const sym = healthyPeak > 0 ? Math.min(100, Math.round((affectedPeak / healthyPeak) * 100)) : 100;
+        updateMetrics(state.effort, affectedPeak, sym);
+        updateRepAndHoldTimer(dtSec, Math.round(baseEffort * 100));
+      }
+
+      simCtx.strokeStyle = "#57606a";
+      simCtx.lineWidth = 2;
+      simCtx.beginPath();
+      simCtx.moveTo(cx - 76, cy - 45);
+      simCtx.bezierCurveTo(cx - 80, cy - 115, cx + 80, cy - 115, cx + 76, cy - 45);
+      simCtx.bezierCurveTo(cx + 74, cy + 40, cx + 42, cy + 98, cx, cy + 100);
+      simCtx.bezierCurveTo(cx - 42, cy + 98, cx - 74, cy + 40, cx - 76, cy - 45);
+      simCtx.stroke();
+
+      simCtx.strokeStyle = "rgba(139, 148, 158, 0.22)";
+      simCtx.setLineDash([4, 4]);
+      simCtx.beginPath();
+      simCtx.moveTo(cx, cy - 98);
+      simCtx.lineTo(cx, cy + 98);
+      simCtx.stroke();
+      simCtx.setLineDash([]);
+
+      const browLiftL = state.exercise === "brow" ? leftAmp * 14 : 0;
+      const browLiftR = state.exercise === "brow" ? rightAmp * 14 : 0;
+      const eyeCloseL = state.exercise === "eye" ? leftAmp * 0.85 : 0;
+      const eyeCloseR = state.exercise === "eye" ? rightAmp * 0.85 : 0;
+      const smileL = state.exercise === "smile" ? leftAmp * 15 : 0;
+      const smileR = state.exercise === "smile" ? rightAmp * 15 : 0;
+      const puckerL = state.exercise === "pucker" ? leftAmp * 12 : 0;
+      const puckerR = state.exercise === "pucker" ? rightAmp * 12 : 0;
+      const cheekL = state.exercise === "cheek" ? leftAmp * 14 : 0;
+      const cheekR = state.exercise === "cheek" ? rightAmp * 14 : 0;
+
+      simCtx.strokeStyle = "#c9d1d9";
+      simCtx.lineWidth = 2.5;
+      simCtx.beginPath();
+      simCtx.moveTo(cx - 50, cy - 36 - browLiftL * 0.6);
+      simCtx.quadraticCurveTo(cx - 33, cy - 46 - browLiftL, cx - 15, cy - 38 - browLiftL * 0.5);
+      simCtx.stroke();
+      simCtx.beginPath();
+      simCtx.moveTo(cx + 15, cy - 38 - browLiftR * 0.5);
+      simCtx.quadraticCurveTo(cx + 33, cy - 46 - browLiftR, cx + 50, cy - 36 - browLiftR * 0.6);
+      simCtx.stroke();
+
+      drawEye(simCtx, cx - 33, cy - 22, eyeCloseL);
+      drawEye(simCtx, cx + 33, cy - 22, eyeCloseR);
+
+      simCtx.strokeStyle = "#8b949e";
+      simCtx.lineWidth = 2;
+      simCtx.beginPath();
+      simCtx.moveTo(cx - 2, cy - 16);
+      simCtx.lineTo(cx - 7, cy + 12);
+      simCtx.quadraticCurveTo(cx, cy + 16, cx + 7, cy + 12);
+      simCtx.stroke();
+
+      const mouthLeftX = cx - 28 - smileL * 0.45 + puckerL;
+      const mouthLeftY = cy + 40 - smileL * 0.65;
+      const mouthRightX = cx + 28 + smileR * 0.45 - puckerR;
+      const mouthRightY = cy + 40 - smileR * 0.65;
+
+      simCtx.strokeStyle = "#c9d1d9";
+      simCtx.lineWidth = 2.2;
+      simCtx.beginPath();
+      simCtx.moveTo(mouthLeftX, mouthLeftY);
+      simCtx.quadraticCurveTo(cx, cy + 37 + (puckerL + puckerR) * 0.2, mouthRightX, mouthRightY);
+      simCtx.stroke();
+      simCtx.beginPath();
+      simCtx.moveTo(mouthLeftX, mouthLeftY);
+      simCtx.quadraticCurveTo(cx, cy + 47 + (smileL + smileR) * 0.25, mouthRightX, mouthRightY);
+      simCtx.stroke();
+
+      const colorL = leftScreenIsAffected ? "#60a5fa" : "#2dd4bf";
+      const colorR = leftScreenIsAffected ? "#2dd4bf" : "#60a5fa";
+
+      if (state.exercise === "smile") {
+        drawMuscleVector(simCtx, cx - 48, cy + 22, mouthLeftX, mouthLeftY, colorL);
+        drawMuscleVector(simCtx, cx + 48, cy + 22, mouthRightX, mouthRightY, colorR);
+      } else if (state.exercise === "brow") {
+        drawMuscleVector(simCtx, cx - 33, cy - 42 - browLiftL, cx - 33, cy - 65, colorL);
+        drawMuscleVector(simCtx, cx + 33, cy - 42 - browLiftR, cx + 33, cy - 65, colorR);
+      } else if (state.exercise === "eye") {
+        drawMuscleCircle(simCtx, cx - 33, cy - 22, 17, colorL);
+        drawMuscleCircle(simCtx, cx + 33, cy - 22, 17, colorR);
+      } else if (state.exercise === "pucker") {
+        drawMuscleVector(simCtx, mouthLeftX, mouthLeftY, cx - 8, cy + 41, colorL);
+        drawMuscleVector(simCtx, mouthRightX, mouthRightY, cx + 8, cy + 41, colorR);
+      } else if (state.exercise === "cheek") {
+        drawMuscleCircle(simCtx, cx - 42 - cheekL * 0.4, cy + 24, 12 + cheekL * 0.5, colorL);
+        drawMuscleCircle(simCtx, cx + 42 + cheekR * 0.4, cy + 24, 12 + cheekR * 0.5, colorR);
+      }
+    }
+
+
+
+
+
+
+
+
+
+
+    let faceMesh = null;
+    let stream = null;
+    let latestLandmarks = null;
+    let isProcessingAI = false;
+
+
+
+
+
+
+
+
+    const PKG_PATH = ["npm", "@mediapipe", "face_mesh@0.4.1633559619"].join("/");
+    const CDN_SOURCES = [
+      "https://jsdelivr.net" + PKG_PATH,
+      "https://unpkg.com" + PKG_PATH
+    ];
+
+
+
+
+
+
+
+
+
+  
+
+
+
+
+
+
+
+
+    function loadScriptOnce(src) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src="' + src + '"]');
+        if (existing) {
+          if (window.FaceMesh) resolve();
+          else existing.addEventListener("load", resolve);
+          return;
+        }
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = () => {
+          s.remove();
+          reject(new Error("Load failed: " + src));
+        };
+        document.head.appendChild(s);
+      });
+    }
+
+    async function initFaceMeshAI() {
+      if (faceMesh) return true;
+      statusToast.textContent = "Đang nạp bộ nhận diện khuôn mặt AI...";
+
+      for (let i = 0; i < CDN_SOURCES.length; i++) {
+        const base = CDN_SOURCES[i];
+        try {
+          await loadScriptOnce(base + "/face_mesh.js");
+          if (!window.FaceMesh) continue;
+
+          const instance = new window.FaceMesh({
+            locateFile: (file) => base + "/" + file
+          });
+          instance.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: false,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+          });
+          instance.onResults((results) => {
+            latestLandmarks = (results.multiFaceLandmarks && results.multiFaceLandmarks[0])
+              ? results.multiFaceLandmarks[0]
+              : null;
+          });
+
+          faceMesh = instance;
+          statusToast.textContent = "AI nhận diện khuôn mặt đã sẵn sàng!";
+          setTimeout(() => { statusToast.textContent = ""; }, 2500);
+          return true;
+        } catch (err) {
+          console.warn("Thử CDN tiếp theo...", err);
+        }
+      }
+
+      statusToast.textContent = "Không tải được AI từ CDN (hãy chạy qua Live Server hoặc kiểm tra mạng).";
+      return false;
+    }
+
+   
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusToast.textContent = "Trình duyệt chặn Camera vì file đang mở offline (file://). Hãy mở qua Live Server hoặc HTTPS.";
+        return;
+      }
+      try {
+        statusToast.textContent = "Đang xin quyền mở camera...";
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        video.style.display = "block";
+        camPlaceholder.style.display = "none";
+        camTag.textContent = "2. Camera nhận diện (Đang bật)";
+        state.camActive = true;
+        state.holdElapsedSec = 0;
+        state.repCountedInCurrentHold = false;
+        document.getElementById("modeCamBtn").classList.add("active");
+        document.getElementById("modeSimBtn").classList.remove("active");
+        initFaceMeshAI();
+      } catch (err) {
+        console.error(err);
+        statusToast.textContent = "Không mở được camera. Hãy kiểm tra quyền Camera trên thanh địa chỉ trình duyệt.";
+      }
+    }
+
+    function stopCamera() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      video.style.display = "none";
+      camPlaceholder.style.display = "flex";
+      camTag.textContent = "2. Camera nhận diện (Tắt)";
+      camCtx.clearRect(0, 0, camCanvas.width, camCanvas.height);
+      latestLandmarks = null;
+      state.camActive = false;
+      state.holdElapsedSec = 0;
+      state.repCountedInCurrentHold = false;
+      statusToast.textContent = "";
+      document.getElementById("modeSimBtn").classList.add("active");
+      document.getElementById("modeCamBtn").classList.remove("active");
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    async function processWebcamFrame(dtSec) {
+      const w = camCanvas.width;
+      const h = camCanvas.height;
+      camCtx.clearRect(0, 0, w, h);
+
+      if (faceMesh && video.readyState >= 2 && !isProcessingAI) {
+        isProcessingAI = true;
+        try {
+          await faceMesh.send({ image: video });
+        } catch (e) {}
+        isProcessingAI = false;
+      }
+
+      if (latestLandmarks) {
+        const lm = latestLandmarks;
+        const leftScreenIsAffected = state.affectedSide === "left";
+        const colorLeftScreen = leftScreenIsAffected ? "#60a5fa" : "#2dd4bf";
+        const colorRightScreen = leftScreenIsAffected ? "#2dd4bf" : "#60a5fa";
+
+        const drawPt = (idx, color) => {
+          if (!lm[idx]) return;
+          const px = (1 - lm[idx].x) * w;
+          const py = lm[idx].y * h;
+          camCtx.fillStyle = color;
+          camCtx.beginPath();
+          camCtx.arc(px, py, 5.5, 0, Math.PI * 2);
+          camCtx.fill();
+        };
+
+        // Vẽ 6 điểm mốc cơ trên khuôn mặt thực
+        [334, 386, 291].forEach(i => drawPt(i, colorLeftScreen));
+        [105, 159, 61].forEach(i => drawPt(i, colorRightScreen));
+
+        const eyeSpan = Math.max(0.01, dist(lm[133], lm[362]));
+        let leftScreenAmp = 0;
+        let rightScreenAmp = 0;
+
+        if (state.exercise === "smile") {
+          const dLeft = dist(lm[291], lm[1]) / eyeSpan;
+          const dRight = dist(lm[61], lm[1]) / eyeSpan;
+          leftScreenAmp = Math.min(100, Math.max(0, Math.round((dLeft - 1.15) * 180)));
+          rightScreenAmp = Math.min(100, Math.max(0, Math.round((dRight - 1.15) * 180)));
+        } else if (state.exercise === "brow") {
+          const bLeft = dist(lm[334], lm[386]) / eyeSpan;
+          const bRight = dist(lm[105], lm[159]) / eyeSpan;
+          leftScreenAmp = Math.min(100, Math.max(0, Math.round((bLeft - 0.35) * 260)));
+          rightScreenAmp = Math.min(100, Math.max(0, Math.round((bRight - 0.35) * 260)));
+        } else if (state.exercise === "eye") {
+          const eLeft = dist(lm[386], lm[374]) / eyeSpan;
+          const eRight = dist(lm[159], lm[145]) / eyeSpan;
+          leftScreenAmp = Math.min(100, Math.max(0, Math.round((0.32 - eLeft) * 380)));
+          rightScreenAmp = Math.min(100, Math.max(0, Math.round((0.32 - eRight) * 380)));
+        } else {
+          const mouthW = dist(lm[61], lm[291]) / eyeSpan;
+          const val = Math.min(100, Math.max(0, Math.round((1.55 - mouthW) * 160)));
+          leftScreenAmp = val;
+          rightScreenAmp = val;
+        }
+
+        const affectedAmp = leftScreenIsAffected ? leftScreenAmp : rightScreenAmp;
+        const healthyAmp = leftScreenIsAffected ? rightScreenAmp : leftScreenAmp;
+        const peakEffort = Math.max(healthyAmp, affectedAmp);
+        const symPct = healthyAmp > 12 ? Math.min(100, Math.round((affectedAmp / healthyAmp) * 100)) : 100;
+
+        updateMetrics(peakEffort, affectedAmp, symPct);
+        updateRepAndHoldTimer(dtSec, peakEffort);
+      } else {
+        camCtx.fillStyle = "rgba(230, 237, 243, 0.85)";
+        camCtx.font = "13px sans-serif";
+        camCtx.textAlign = "center";
+        camCtx.fillText("Đưa khuôn mặt vào giữa khung hình...", w / 2, h - 18);
+      }
+    }
+
+    function renderLoop(now) {
+      const dtSec = Math.min(0.1, (now - state.lastTickTime) / 1000);
+      state.lastTickTime = now;
+
+      if (!state.paused) {
+        drawSimulatedFace(dtSec);
+      }
+      if (state.camActive) {
+        processWebcamFrame(dtSec);
+      }
+      requestAnimationFrame(renderLoop);
+    }
+
+    document.getElementById("exerciseSelect").addEventListener("change", (e) => {
+      state.exercise = e.target.value;
+      state.holdElapsedSec = 0;
+      state.repCountedInCurrentHold = false;
+      updateUIContent();
+    });
+
+    document.getElementById("sideLeftBtn").addEventListener("click", () => {
+      state.affectedSide = "left";
+      document.getElementById("sideLeftBtn").classList.add("active");
+      document.getElementById("sideRightBtn").classList.remove("active");
+      updateUIContent();
+    });
+
+    document.getElementById("sideRightBtn").addEventListener("click", () => {
+      state.affectedSide = "right";
+      document.getElementById("sideRightBtn").classList.add("active");
+      document.getElementById("sideLeftBtn").classList.remove("active");
+      updateUIContent();
+    });
+
+    document.getElementById("effortSlider").addEventListener("input", (e) => {
+      state.effort = Number(e.target.value);
+      document.getElementById("effortVal").textContent = state.effort + "%";
+    });
+
+    document.getElementById("responseSlider").addEventListener("input", (e) => {
+      state.response = Number(e.target.value);
+      document.getElementById("responseVal").textContent = state.response + "%";
+    });
+
+    document.getElementById("holdTargetSelect").addEventListener("change", (e) => {
+      state.holdTargetSec = Number(e.target.value);
+      state.holdElapsedSec = 0;
+      state.repCountedInCurrentHold = false;
+    });
+
+    document.getElementById("resetRepBtn").addEventListener("click", () => {
+      state.reps = 0;
+      state.holdElapsedSec = 0;
+      state.repCountedInCurrentHold = false;
+      repCountVal.textContent = "0";
+      holdTimerVal.textContent = "0.0s";
+      holdProgressFill.style.width = "0%";
+      holdPhaseLabel.textContent = "Đã đặt lại bộ đếm.";
+    });
+
+    document.getElementById("modeSimBtn").addEventListener("click", stopCamera);
+    document.getElementById("modeCamBtn").addEventListener("click", startCamera);
+    document.getElementById("quickCamBtn").addEventListener("click", startCamera);
+
+    const pauseBtn = document.getElementById("pauseBtn");
+    pauseBtn.addEventListener("click", () => {
+      state.paused = !state.paused;
+      pauseBtn.textContent = state.paused ? "▶" : "⏸";
+    });
+
+    updateUIContent();
+    requestAnimationFrame(renderLoop);
+  </script>
+</body>
+</html>
