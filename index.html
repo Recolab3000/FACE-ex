@@ -100,7 +100,34 @@
     .citations-card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px; font-size: 12.5px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 8px; }
     .citations-title { font-size: 13px; font-weight: 700; color: var(--text-primary); }
     .citations-card p strong { color: var(--text-primary); }
-  </style>
+ 
+
+
+    .report-btn { padding: 6px 12px; border-radius: 8px; background-color: var(--safe-bg); border: 1px solid rgba(45, 212, 191, 0.4); color: var(--safe-text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .report-btn:hover { background-color: rgba(45, 212, 191, 0.25); }
+    .report-modal { display: none; background-color: var(--bg-card); border: 1px solid var(--accent-pill); border-radius: 14px; padding: 16px; flex-direction: column; gap: 12px; }
+    .report-modal.show { display: flex; }
+    .report-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; }
+    .report-header h3 { font-size: 15px; color: var(--accent-pill); }
+    .report-summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; font-size: 13px; }
+    @media (max-width: 560px) { .report-summary-grid { grid-template-columns: 1fr; } }
+    .report-item { background-color: var(--bg-input); padding: 8px 12px; border-radius: 8px; display: flex; justify-content: space-between; gap: 8px; }
+    .report-item span { color: var(--text-secondary); }
+    .report-item strong { color: var(--text-primary); text-align: right; }
+    .report-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    .btn-primary-action { padding: 8px 14px; border-radius: 8px; border: none; background-color: var(--accent-pill); color: var(--accent-pill-text); font-size: 13px; font-weight: 600; cursor: pointer; }
+    @media print {
+      body { background: #fff; color: #000; }
+      .visual-card, .timer-bar, .metrics-grid, .controls-grid, .warning-box, .report-actions, .status-toast { display: none !important; }
+      .report-modal { display: flex !important; border: 1px solid #ccc; background: #fff; color: #000; }
+      .report-item { background: #f4f4f4; }
+      .report-item span, .report-item strong, .citations-card, .citations-title { color: #000 !important; }
+    }
+
+
+
+
+ </style>
 </head>
 
 
@@ -176,15 +203,37 @@
         </div>
       </div>
 
-      <div class="timer-actions">
+
+
+
+         <div class="timer-actions">
         <select class="mini-select" id="holdTargetSelect">
           <option value="3">Giữ 3 giây</option>
           <option value="5" selected>Giữ 5 giây</option>
           <option value="8">Giữ 8 giây</option>
         </select>
         <button type="button" class="reset-btn" id="resetRepBtn">Đặt lại</button>
+        <button type="button" class="report-btn" id="openReportBtn">📋 Xuất báo cáo</button>
       </div>
     </div>
+
+    <!-- Phiếu Tổng Kết Buổi Tập -->
+    <div class="report-modal" id="reportModal">
+      <div class="report-header">
+        <h3>📋 Phiếu Tổng Kết Buổi Tập PHCN Cơ Mặt</h3>
+        <button type="button" class="reset-btn" id="closeReportBtn">Đóng</button>
+      </div>
+      <div class="report-summary-grid" id="reportGrid"></div>
+      <div class="report-actions">
+        <button type="button" class="reset-btn" id="printReportBtn">🖨️ In / Lưu PDF</button>
+        <button type="button" class="btn-primary-action" id="downloadTxtBtn">⬇️ Tải hồ sơ (.txt)</button>
+      </div>
+    </div>
+
+
+
+
+
 
     <div class="metrics-grid">
       <div class="metric-card">
@@ -311,7 +360,17 @@
       holdTargetSec: 5,
       holdElapsedSec: 0,
       repCountedInCurrentHold: false,
-      lastTickTime: performance.now()
+      
+      lastTickTime: performance.now(),
+      sessionStartTime: new Date(),
+      symSamples: [],
+      ampSamples: []
+
+
+
+
+
+
     };
 
     const simCanvas = document.getElementById("simCanvas");
@@ -372,7 +431,15 @@
             state.repCountedInCurrentHold = true;
             repCountVal.textContent = state.reps;
             holdPhaseLabel.textContent = "Đạt chuẩn! Thả lỏng cơ mặt từ từ...";
+
+
+
             playChime();
+            const curSym = parseInt(symmetryVal.textContent) || 0;
+            const curAmp = parseInt(amplitudeVal.textContent) || 0;
+            state.symSamples.push(curSym);
+            state.ampSamples.push(curAmp);
+
           }
         } else {
           holdPhaseLabel.textContent = "Đã ghi nhận +1 nhịp! Hãy thư giãn mặt.";
@@ -920,6 +987,97 @@
       state.paused = !state.paused;
       pauseBtn.textContent = state.paused ? "▶" : "⏸";
     });
+
+
+
+
+
+    function buildSessionSummary() {
+      const now = new Date();
+      const durationSec = Math.max(1, Math.round((now - state.sessionStartTime) / 1000));
+      const mins = Math.floor(durationSec / 60);
+      const secs = durationSec % 60;
+
+      const avgSym = state.symSamples.length > 0
+        ? Math.round(state.symSamples.reduce((a, b) => a + b, 0) / state.symSamples.length)
+        : (parseInt(symmetryVal.textContent) || 0);
+
+      const avgAmp = state.ampSamples.length > 0
+        ? Math.round(state.ampSamples.reduce((a, b) => a + b, 0) / state.ampSamples.length)
+        : (parseInt(amplitudeVal.textContent) || 0);
+
+      return {
+        dateStr: now.toLocaleDateString("vi-VN") + " " + now.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
+        durationStr: mins + " phút " + secs + " giây",
+        sideStr: state.affectedSide === "left" ? "Bên trái" : "Bên phải",
+        exerciseStr: document.getElementById("exerciseSelect").selectedOptions[0].text,
+        totalReps: state.reps,
+        holdSec: state.holdTargetSec,
+        avgSym: avgSym,
+        avgAmp: avgAmp,
+        modeStr: state.camActive ? "Camera trực tiếp (AI)" : "Mô phỏng hướng dẫn"
+      };
+    }
+
+    document.getElementById("openReportBtn").addEventListener("click", () => {
+      const s = buildSessionSummary();
+      document.getElementById("reportGrid").innerHTML =
+        '<div class="report-item"><span>Thời điểm tập:</span><strong>' + s.dateStr + '</strong></div>' +
+        '<div class="report-item"><span>Thời lượng:</span><strong>' + s.durationStr + '</strong></div>' +
+        '<div class="report-item"><span>Bên tổn thương:</span><strong>' + s.sideStr + '</strong></div>' +
+        '<div class="report-item"><span>Chế độ theo dõi:</span><strong>' + s.modeStr + '</strong></div>' +
+        '<div class="report-item"><span>Tổng số nhịp hoàn thành:</span><strong>' + s.totalReps + ' lần (giữ ' + s.holdSec + 's)</strong></div>' +
+        '<div class="report-item"><span>Độ đối xứng trung bình:</span><strong>' + s.avgSym + '%</strong></div>' +
+        '<div class="report-item"><span>Biên độ bên tập TB:</span><strong>' + s.avgAmp + '%</strong></div>' +
+        '<div class="report-item"><span>Nhóm cơ chính:</span><strong>' + EXERCISES[state.exercise].muscle + '</strong></div>';
+      document.getElementById("reportModal").classList.add("show");
+    });
+
+    document.getElementById("closeReportBtn").addEventListener("click", () => {
+      document.getElementById("reportModal").classList.remove("show");
+    });
+
+    document.getElementById("printReportBtn").addEventListener("click", () => {
+      window.print();
+    });
+
+    document.getElementById("downloadTxtBtn").addEventListener("click", () => {
+      const s = buildSessionSummary();
+      const lines = [
+        "====================================================",
+        "BÁO CÁO KẾT QUẢ TẬP PHỤC HỒI CHỨC NĂNG CƠ MẶT (NMR)",
+        "====================================================",
+        "Thời điểm ghi nhận        : " + s.dateStr,
+        "Thời lượng buổi tập       : " + s.durationStr,
+        "Chế độ theo dõi           : " + s.modeStr,
+        "Bên tổn thương            : " + s.sideStr,
+        "Bài tập thực hiện         : " + s.exerciseStr,
+        "----------------------------------------------------",
+        "KẾT QUẢ ĐO LƯỜNG:",
+        "- Tổng số nhịp hoàn thành : " + s.totalReps + " nhịp (giữ " + s.holdSec + " giây/nhịp)",
+        "- Độ đối xứng trung bình  : " + s.avgSym + "%",
+        "- Biên độ bên tập TB      : " + s.avgAmp + "%",
+        "----------------------------------------------------",
+        "Cơ sở y văn hướng dẫn lâm sàng:",
+        "- Robinson MW & Baiungo J (Otolaryngol Clin North Am, 2018)",
+        "- Jackie Diels (Facial Neuromuscular Retraining)",
+        "- Hướng dẫn chẩn đoán & điều trị PHCN liệt dây VII ngoại biên (Bộ Y tế)",
+        "===================================================="
+      ];
+      const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "HoSo_TapCoMat_" + new Date().toISOString().slice(0, 10) + ".txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+
+
+
 
     updateUIContent();
     requestAnimationFrame(renderLoop);
